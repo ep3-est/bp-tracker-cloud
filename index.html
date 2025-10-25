@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Дневник давления</title>
+<script type="module">
+  // Firebase SDK
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js";
+  import { getDatabase, ref, onValue, set, push } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-database.js";
+  import { getAuth, signInWithPopup, GoogleAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js";
+
+  // Firebase config
+  const firebaseConfig = {
+    apiKey: "AIzaSyDS94vA-vOzxzQ6bk9SnD7quKQP-G5KLUw",
+    authDomain: "bp-tracker-cloud.firebaseapp.com",
+    databaseURL: "https://bp-tracker-cloud-default-rtdb.firebaseio.com",
+    projectId: "bp-tracker-cloud",
+    storageBucket: "bp-tracker-cloud.firebasestorage.app",
+    messagingSenderId: "410484586151",
+    appId: "1:410484586151:web:ce8c3449b46e713d948d82"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+  const auth = getAuth();
+  const provider = new GoogleAuthProvider();
+
+  let currentUser = null;
+  let data = [];
+
+  // Авторизация
+  window.login = () => signInWithPopup(auth, provider);
+  window.logout = () => signOut(auth);
+
+  auth.onAuthStateChanged(user => {
+    currentUser = user;
+    if (user) {
+      document.getElementById('authBtn').style.display = 'none';
+      document.getElementById('logoutBtn').style.display = 'inline-block';
+      listenEntries(user.uid);
+    } else {
+      document.getElementById('authBtn').style.display = 'inline-block';
+      document.getElementById('logoutBtn').style.display = 'none';
+      data = [];
+      updateTables();
+      refreshCharts();
+    }
+  });
+
+  function listenEntries(uid) {
+    const entriesRef = ref(db, 'users/' + uid);
+    onValue(entriesRef, snapshot => {
+      const val = snapshot.val() || {};
+      data = Object.values(val);
+      updateTables();
+      refreshCharts();
+    });
+  }
+
+  function saveEntry(entry) {
+    if (!currentUser) return alert("Сначала войдите через Google");
+    const entriesRef = ref(db, 'users/' + currentUser.uid);
+    push(entriesRef, entry);
+  }
+</script>
+<style>
+  body { font-family: Arial; padding: 10px; }
+  label { display: block; margin: 5px 0; }
+  input, select, button { margin: 3px 0; padding: 5px; width: 100%; max-width: 300px; }
+  .tables { display: flex; gap: 10px; margin-top: 10px; }
+  table { border-collapse: collapse; width: 100%; }
+  table, th, td { border: 1px solid #ccc; }
+  th, td { padding: 5px; text-align: center; }
+  canvas { margin-top: 20px; max-width: 100%; }
+</style>
+</head>
+<body>
+
+<h1>Дневник давления</h1>
+
+<button id="authBtn" onclick="login()">Войти через Google</button>
+<button id="logoutBtn" onclick="logout()" style="display:none">Выйти</button>
+
+<form id="bpForm">
+  <label>Рука:
+    <select id="hand">
+      <option value="левая">левая</option>
+      <option value="правая">правая</option>
+    </select>
+  </label>
+  <label>Дата:
+    <input type="date" id="date" required>
+  </label>
+  <label>Время:
+    <input type="time" id="time" required>
+  </label>
+  <label>Давление (120/80):
+    <input type="text" id="pressure" placeholder="120/80" required>
+  </label>
+  <label>Пульс:
+    <input type="number" id="pulse" required>
+  </label>
+  <label>Самочувствие:
+    <input type="text" id="feeling">
+  </label>
+  <button type="submit">Добавить</button>
+</form>
+
+<div class="tables">
+  <div>
+    <h2>Утренние (6:00–15:59)</h2>
+    <table id="morningTable">
+      <thead>
+        <tr>
+          <th>Дата</th><th>Время</th><th>Рука</th><th>Давление</th><th>Пульс</th><th>Самочувствие</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div>
+    <h2>Вечерние (16:00–23:59)</h2>
+    <table id="eveningTable">
+      <thead>
+        <tr>
+          <th>Дата</th><th>Время</th><th>Рука</th><th>Давление</th><th>Пульс</th><th>Самочувствие</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<h2>График систолического давления (утро/вечер)</h2>
+<canvas id="systolicChart"></canvas>
+<h2>График диастолического давления (утро/вечер)</h2>
+<canvas id="diastolicChart"></canvas>
+<h2>График пульса (утро/вечер)</h2>
+<canvas id="pulseChart"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+function updateTables() {
+  const morningTbody = document.querySelector('#morningTable tbody');
+  const eveningTbody = document.querySelector('#eveningTable tbody');
+  morningTbody.innerHTML = '';
+  eveningTbody.innerHTML = '';
+
+  data.forEach(d => {
+    const row = `<tr>
+      <td>${d.date}</td>
+      <td>${d.time}</td>
+      <td>${d.hand}</td>
+      <td>${d.pressure}</td>
+      <td>${d.pulse}</td>
+      <td>${d.feeling}</td>
+    </tr>`;
+    const hour = parseInt(d.time.split(':')[0],10);
+    if(hour >=6 && hour <16) morningTbody.innerHTML += row;
+    if(hour >=16 && hour <24) eveningTbody.innerHTML += row;
+  });
+}
+
+document.getElementById('bpForm').addEventListener('submit', e=>{
+  e.preventDefault();
+  const entry = {
+    hand: document.getElementById('hand').value,
+    date: document.getElementById('date').value,
+    time: document.getElementById('time').value,
+    pressure: document.getElementById('pressure').value,
+    pulse: document.getElementById('pulse').value,
+    feeling: document.getElementById('feeling').value
+  };
+  saveEntry(entry);
+  e.target.reset();
+});
+
+// Графики
+const systolicChart = new Chart(document.getElementById('systolicChart'), { type:'line', data:{ labels:[], datasets:[] }, options:{responsive:true}});
+const diastolicChart = new Chart(document.getElementById('diastolicChart'), { type:'line', data:{ labels:[], datasets:[] }, options:{responsive:true}});
+const pulseChart = new Chart(document.getElementById('pulseChart'), { type:'line', data:{ labels:[], datasets:[] }, options:{responsive:true}});
+
+function refreshCharts() {
+  const grouped = {};
+  data.forEach(d => {
+    if(!grouped[d.date]) grouped[d.date]={morning:null, evening:null};
+    const hour = parseInt(d.time.split(':')[0],10);
+    if(hour>=6 && hour<16) grouped[d.date].morning = d;
+    if(hour>=16 && hour<24) grouped[d.date].evening = d;
+  });
+
+  const dates = Object.keys(grouped).sort();
+  const systolicMorning = dates.map(date => grouped[date].morning ? parseInt(grouped[date].morning.pressure.split('/')[0]) : null);
+  const systolicEvening = dates.map(date => grouped[date].evening ? parseInt(grouped[date].evening.pressure.split('/')[0]) : null);
+  const diastolicMorning = dates.map(date => grouped[date].morning ? parseInt(grouped[date].morning.pressure.split('/')[1]) : null);
+  const diastolicEvening = dates.map(date => grouped[date].evening ? parseInt(grouped[date].evening.pressure.split('/')[1]) : null);
+  const pulseMorning = dates.map(date => grouped[date].morning ? parseInt(grouped[date].morning.pulse) : null);
+  const pulseEvening = dates.map(date => grouped[date].evening ? parseInt(grouped[date].evening.pulse) : null);
+
+  systolicChart.data = { labels: dates, datasets:[{label:'Систолическое утро', data:systolicMorning, borderColor:'#8884d8', fill:false},{label:'Систолическое вечер', data:systolicEvening,borderColor:'#82ca9d', fill:false}]};
+  diastolicChart.data = { labels: dates, datasets:[{label:'Диастолическое утро', data:diastolicMorning, borderColor:'#ff7300', fill:false},{label:'Диастолическое вечер', data:
